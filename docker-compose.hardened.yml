@@ -1,0 +1,98 @@
+# MQTT IoT Security Lab - hardened mutual-TLS smart-home deployment
+#
+#   docker compose -f docker-compose.hardened.yml up --build -d                  start broker, sensors, dashboard
+#   docker compose --profile attack run --rm attacker    open an attacker shell
+#   docker compose -f docker-compose.hardened.yml down                           stop and remove everything
+
+name: mqtt-iot-lab
+
+services:
+  broker:
+    image: eclipse-mosquitto:2.0.18
+    container_name: mqtt-broker
+    ports:
+     
+      - "127.0.0.1:8883:8883"
+    volumes:
+      - ./mosquitto/hardened:/mosquitto/config:rw
+    networks:
+      - iot-lan
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "8883"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  sensors:
+    build: ./app
+    container_name: mqtt-sensors
+    command: ["python", "sensors.py"]
+    environment:
+      BROKER_HOST: broker
+      BROKER_PORT: "8883"
+      PUBLISH_INTERVAL: "5"    
+      MQTT_USERNAME: "sensor_hub"
+      MQTT_PASSWORD: "${SENSOR_MQTT_PASSWORD}"
+      MQTT_TLS_CA: "/certs/ca.crt"
+      # 2 Dec: mutual TLS -- the broker now requires a client cert, whose CN
+      # (sensor_hub) is used as the identity, so MQTT_USERNAME/PASSWORD above
+      # are vestigial for this listener but left set (harmless; see mosquitto.conf)
+      MQTT_TLS_CERT: "/certs/sensor_hub.crt"
+      MQTT_TLS_KEY: "/certs/sensor_hub.key"
+
+    volumes:
+      - ./mosquitto/hardened/certs/ca.crt:/certs/ca.crt:ro
+      - ./mosquitto/hardened/certs/clients/sensor_hub.crt:/certs/sensor_hub.crt:ro
+      - ./mosquitto/hardened/certs/clients/sensor_hub.key:/certs/sensor_hub.key:ro
+
+    networks:
+      - iot-lan
+    depends_on:
+      broker:
+        condition: service_healthy
+    restart: unless-stopped
+
+  dashboard:
+    build: ./app
+    container_name: mqtt-dashboard
+    command: ["python", "dashboard.py"]
+    environment:
+      BROKER_HOST: broker
+      BROKER_PORT: "8883"   
+      MQTT_USERNAME: "monitor"
+      MQTT_PASSWORD: "${MONITOR_MQTT_PASSWORD}"
+      MQTT_TLS_CA: "/certs/ca.crt"
+      # 2 Dec: mutual TLS -- see note on the sensors service above
+      MQTT_TLS_CERT: "/certs/monitor.crt"
+      MQTT_TLS_KEY: "/certs/monitor.key"
+    volumes:
+      - ./mosquitto/hardened/certs/ca.crt:/certs/ca.crt:ro
+      - ./mosquitto/hardened/certs/clients/monitor.crt:/certs/monitor.crt:ro
+      - ./mosquitto/hardened/certs/clients/monitor.key:/certs/monitor.key:ro
+
+    networks:
+      - iot-lan
+    depends_on:
+      broker:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Attacker machine on the same LAN as the devices.
+  # Only started on demand, using the "attack" profile.
+  attacker:
+    image: eclipse-mosquitto:2.0.18
+    container_name: mqtt-attacker
+    profiles: ["attack"]
+    command: ["/bin/sh"]
+    stdin_open: true
+    tty: true
+    networks:
+      - iot-lan
+
+networks:
+  iot-lan:
+    name: iot-lan
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24

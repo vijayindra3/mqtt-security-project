@@ -1,0 +1,20 @@
+
+# WP3 - MQTT Access Control List
+# Security Control 2: Topic Authorisation
+
+# Simulated IoT sensor account
+user sensor_hub
+topic write home/livingroom/temperature
+topic write home/livingroom/light
+topic write home/frontdoor/lock
+topic read home/frontdoor/lock/set
+
+# Monitoring dashboard account
+user monitor
+topic read home/livingroom/temperature
+topic read home/livingroom/light
+topic read home/frontdoor/lock
+# [GROUP-MOD] A, 2 Dec: read-only access to the broker's own live client-count
+# topic, for the live dashboard's connection gauge. Adds visibility, grants no
+# write access anywhere, and doesn't touch sensor_hub's rules above.
+topic read $SYS/broker/clients/connected

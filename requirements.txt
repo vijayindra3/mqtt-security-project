@@ -1,0 +1,3 @@
+# Tools you run on your own computer
+paho-mqtt==2.1.0
+flask>=3,<4

@@ -1,0 +1,72 @@
+# MQTT IoT Security Lab - baseline (insecure) smart-home deployment
+#
+#   docker compose up --build -d                  start broker, sensors, dashboard
+#   docker compose --profile attack run --rm attacker    open an attacker shell
+#   docker compose down                           stop and remove everything
+
+name: mqtt-iot-lab
+
+services:
+  broker:
+    image: eclipse-mosquitto:2.0.18
+    container_name: mqtt-broker
+    ports:
+      - "127.0.0.1:1883:1883"
+    volumes:
+      - ./mosquitto/default:/mosquitto/config:ro
+    networks:
+      - iot-lan
+    healthcheck:
+      test: ["CMD", "mosquitto_sub", "-h", "localhost", "-t", "$$SYS/broker/uptime", "-C", "1", "-W", "3"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  sensors:
+    build: ./app
+    container_name: mqtt-sensors
+    command: ["python", "sensors.py"]
+    environment:
+      BROKER_HOST: broker
+      BROKER_PORT: "1883"
+      PUBLISH_INTERVAL: "1"
+    networks:
+      - iot-lan
+    depends_on:
+      broker:
+        condition: service_healthy
+    restart: unless-stopped
+
+  dashboard:
+    build: ./app
+    container_name: mqtt-dashboard
+    command: ["python", "dashboard.py"]
+    environment:
+      BROKER_HOST: broker
+      BROKER_PORT: "1883"
+    networks:
+      - iot-lan
+    depends_on:
+      broker:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Attacker machine on the same LAN as the devices.
+  # Only started on demand, using the "attack" profile.
+  attacker:
+    image: eclipse-mosquitto:2.0.18
+    container_name: mqtt-attacker
+    profiles: ["attack"]
+    command: ["/bin/sh"]
+    stdin_open: true
+    tty: true
+    networks:
+      - iot-lan
+
+networks:
+  iot-lan:
+    name: iot-lan
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
